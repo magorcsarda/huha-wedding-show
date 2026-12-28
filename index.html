@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HŰHA! Helyszín</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1c0427">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HŰHA!">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="icon" href="img/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script>
+// iPhone-on a főképernyő-ikon a teljes linket jegyzi meg (kóddal együtt), ha nincs manifest.
+if(!/iPhone|iPad|iPod/.test(navigator.userAgent)&&!(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)){
+  const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l)}
+</script>
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <div class="login-art"></div>
+  <form id="loginForm" class="login-card">
+    <h1>Kiállítói térkép</h1>
+    <p>Írd be a belépőkódodat, vagy nyisd meg a kapott linket.</p>
+    <label for="code">Belépőkód</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" required>
+    <p id="loginErr" class="err" role="alert"></p>
+    <button class="btn primary">Belépés</button>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <button class="logo" id="logo" aria-label="Teljes térkép"><img src="img/logo.png" alt="HŰHA! Wedding Show" width="52" height="52"></button>
+    <div class="top-t"><strong>Január 9–10.</strong><span id="sync" role="status">Betöltés…</span></div>
+    <button class="ib" id="bHist" aria-label="Mentések és előzmények"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4M12 8v4.5l3 1.8"/></svg></button>
+    <button class="ib" id="bEdit" aria-label="Helyek átrendezése" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg></button>
+  </header>
+
+  <main class="main">
+    <section class="mapwrap" aria-label="Alaprajz">
+      <svg id="map" class="map" aria-label="A Magor Csárda alaprajza a kiállítók helyeivel"><g id="world"><g id="plan"></g><g id="spots"></g><g id="fx"></g></g></svg>
+      <div class="views" id="views" role="group" aria-label="Nézet"></div>
+      <div class="banner" id="banner" hidden></div>
+      <div class="tools" id="tools" hidden></div>
+    </section>
+    <section class="panel" aria-label="Kiállítók">
+      <div class="seg" id="days" role="group" aria-label="Nap"></div>
+      <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input id="q" type="search" placeholder="Kiállító vagy hely keresése" aria-label="Keresés"></div>
+      <div class="chips" id="filters" role="group" aria-label="Szűrő"></div>
+      <div id="list" class="list"></div>
+    </section>
+  </main>
+</div>
+
+<div id="scrim" class="scrim"></div>
+<section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" inert></section>
+<div id="toast" class="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
