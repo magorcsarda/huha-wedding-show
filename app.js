@@ -1,7 +1,7 @@
 import { CATS, icon } from './icons.js';
 import { cnpOk, cuiOk, ibanOk, parseDoc } from './parse.js';
 
-const VERSION = '20261228203724'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
+const VERSION = '20261228234419'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
 const API = 'https://ovvppazstupzgoadtfht.supabase.co/functions/v1/api';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -138,7 +138,7 @@ function wrap(name, w, h) {
 const texts = (t, x, y) => t.lines.map((l, i) => `<text class="nm" font-size="${t.fs}" x="${x}" y="${y + t.fs * (.85 + i * 1.1)}">${esc(l)}</text>`).join('');
 function spot(b, i) {
   const w = +b.w, h = +b.h, vs = at(b).filter(inDay), free = !vs.length && b.kind !== 'zona', round = b.kind === 'szemely';
-  const names = b.kind === 'zona' ? [b.code === 'KIDS' ? 'Gyereksarok' : 'Zóna'] : free ? ['Szabad'] : vs.map(v => (!day && (v.day === '9' || v.day === '10') ? v.day + '.: ' : '') + (v.name || 'Névtelen'));
+  const names = b.kind === 'zona' ? ['Zóna'] : free ? ['Szabad'] : vs.map(v => (!day && (v.day === '9' || v.day === '10') ? v.day + '.: ' : '') + (v.name || 'Névtelen'));
   const full = vs.length && vs.every(v => !missing(v).left.length), big = Math.min(w, h) * (b.code.length > 2 ? .34 : .62);
   let near;
   if (round) near = `<text class="code" font-size="${h * .55}" x="${w / 2}" y="${h * .69}">${esc(b.code)}</text>` + (free ? '' : names.map((n, j) => `<text class="nm tag" font-size="13" x="${w / 2}" y="${h + 14 + j * 14}">${esc(n)}</text>`).join(''));
@@ -164,7 +164,7 @@ function draw() { drawSpots(); drawList(); drawBar() }
 
 /* ---------- Lista ---------- */
 const ring = m => { const c = 81.7, p = m.done / m.n; return `<svg class="ring${m.left.length ? '' : ' done'}" viewBox="0 0 32 32" role="img" aria-label="${m.left.length ? `${m.left.length} adat hiányzik` : 'Szerződéshez kész'}"><circle cx="16" cy="16" r="13"/><circle class="p" cx="16" cy="16" r="13" transform="rotate(-90 16 16)" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}"/>${m.left.length ? '' : '<path d="m10.5 16.5 3.8 3.8 7.5-8"/>'}</svg>` };
-const badge = (b, free) => b ? `<span class="badge ${b.kind}${free ? ' free' : ''}">${esc(b.code)}</span>` : '<span class="badge free">?</span>';
+const badge = (b, free) => b ? `<span class="badge ${b.kind}${free ? ' free' : ''}${b.code.length > 2 ? ' long' : ''}">${esc(b.code)}</span>` : '<span class="badge free">?</span>';
 function drawList() {
   $('#days').innerHTML = Object.entries(DAYS).sort((a, b) => (a[0] === '' ? -1 : b[0] === '' ? 1 : a[0] - b[0])).map(([k, t]) => `<button data-day="${k}" aria-pressed="${day === k}">${t}</button>`).join('');
   const vs = S.vendors.filter(inDay), free = S.booths.filter(b => b.kind !== 'zona' && !at(b).some(inDay)), lost = S.vendors.filter(v => !boothOf(v));
@@ -178,7 +178,7 @@ function drawList() {
   rows = rows.filter(r => hit(r.b, r.v)).sort((x, y) => !x.b - !y.b || (x.b ? byCode(x.b, y.b) : 0));
   $('#list').innerHTML = rows.map(({ b, v }) => v
     ? `<button class="row-v" data-v="${v.id}">${badge(b)}<span class="t"><b>${esc(v.name || 'Névtelen kiállító')}</b><small>${esc([v.day === '9' || v.day === '10' ? DAYS[v.day] : '', CATS[v.category], v.headcount ? v.headcount + ' fő' : ''].filter(Boolean).join(' · '))}</small></span>${icon(v.category)}${ring(missing(v))}</button>`
-    : `<button class="row-v" data-row-b="${b.id}">${badge(b, 1)}<span class="t"><b>Szabad hely</b><small>Koppints, és írd be, ki lesz itt</small></span></button>`).join('') || `<p class="empty">Nincs találat. Próbálj más nevet vagy szűrőt.</p>`;
+    : `<button class="row-v" data-row-b="${b.id}">${badge(b, 1)}<span class="t"><b>${b.code === 'KIDS' ? 'Gyereksarok, szabad' : 'Szabad hely'}</b><small>Koppints, és írd be, ki lesz itt</small></span></button>`).join('') || `<p class="empty">Nincs találat. Próbálj más nevet vagy szűrőt.</p>`;
 }
 
 /* ---------- Átrendezés és csere ---------- */
@@ -236,7 +236,7 @@ function tap(b) {
   if (edit) { sel = b.id; return draw() }
   burst(b);
   if (pick) { const a = pick; pick = null; if (a === b.id) return draw(); return void run(() => api('booth.swap', { a, b: b.id }), 'Kicserélve!').then(draw) }
-  if (b.kind === 'zona') return toast(b.code === 'KIDS' ? 'Ez a gyereksarok. Az átrendezésben mozgathatod.' : 'Ez egy zóna, nem kiállítóhely.');
+  if (b.kind === 'zona') return toast('Ez egy zóna, nem kiállítóhely.');
   openBooth(b);
 }
 function burst(b) {
@@ -284,7 +284,7 @@ function drawSheet() {
   const head = (t, s) => `<div class="sh-h">${badge(b, !v)}<h2 id="sheetTitle">${esc(t)}<small>${s}</small></h2><button class="ib" data-act="close" aria-label="Bezárás">${I.x}</button></div>`;
   if (!v) {
     const lost = S.vendors.filter(v => !boothOf(v));
-    el.innerHTML = head('Szabad hely', 'Ki lesz itt?') + `<div class="sh-b"><form id="newV" class="db" style="padding:0">${inp('nv', 'Kiállító neve', '', 'required autocomplete="off" placeholder="Pl. virágkötészet"')}<button class="btn primary">${I.plus}Hozzáadás</button></form>
+    el.innerHTML = head(b.code === 'KIDS' ? 'Gyereksarok' : 'Szabad hely', 'Ki lesz itt?') + `<div class="sh-b"><form id="newV" class="db" style="padding:0">${inp('nv', 'Kiállító neve', '', 'required autocomplete="off" placeholder="Pl. virágkötészet"')}<button class="btn primary">${I.plus}Hozzáadás</button></form>
       ${lost.length ? `<p class="note">Vagy tedd ide valamelyik hely nélküli kiállítót:</p>${lost.map(x => `<button class="btn line" data-here="${x.id}">${esc(x.name || 'Névtelen')}</button>`).join('')}` : ''}
       <button class="btn" data-act="pick">${I.swap}Csere másik hellyel</button></div>`; return;
   }
