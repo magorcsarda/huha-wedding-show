@@ -1,7 +1,7 @@
 import { CATS, icon } from './icons.js';
 import { cnpOk, cuiOk, ibanOk, parseDoc } from './parse.js';
 
-const VERSION = '20261228203600'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
+const VERSION = '20261228203724'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
 const API = 'https://ovvppazstupzgoadtfht.supabase.co/functions/v1/api';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -463,7 +463,11 @@ async function checkVersion() {
   if (document.hidden) return;
   try {
     const { v } = await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json(), last = +sessionStorage.getItem('huha-up' + v) || 0;
-    if (v !== VERSION && !open && !edit && !pick && !pend.size && !working.size && !busyDrag && Date.now() - last > 3e5) { sessionStorage.setItem('huha-up' + v, Date.now()); location.reload() }
+    if (v !== VERSION && !open && !edit && !pick && !pend.size && !working.size && !busyDrag && Date.now() - last > 3e5) {
+      // A böngésző gyorsítótárát is frissíti, hogy ne keveredjen régi és új fájl
+      const got = await Promise.all([location.pathname + location.search, 'style.css', 'app.js', 'icons.js', 'parse.js'].map(u => fetch(u, { cache: 'reload' }).then(async r => (await r.text(), r.ok))));
+      if (got.every(Boolean) && !open && !pend.size && !working.size) { sessionStorage.setItem('huha-up' + v, Date.now()); location.reload() }
+    }
   } catch {}
 }
 setInterval(checkVersion, 60000);
