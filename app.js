@@ -1,7 +1,7 @@
 import { CATS, icon } from './icons.js';
 import { cnpOk, cuiOk, ibanOk, parseDoc } from './parse.js';
 
-const VERSION = '20261228203448'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
+const VERSION = '20261228203600'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
 const API = 'https://ovvppazstupzgoadtfht.supabase.co/functions/v1/api';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
