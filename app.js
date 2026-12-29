@@ -1,7 +1,7 @@
 import { CATS, icon } from './icons.js';
 import { cnpOk, cuiOk, ibanOk, parseDoc } from './parse.js';
 
-const VERSION = '20261228234419'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
+const VERSION = '20261229083345'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
 const API = 'https://ovvppazstupzgoadtfht.supabase.co/functions/v1/api';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -9,7 +9,7 @@ const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const store = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch {} } };
 
 let code = '', S = { rev: -1, booths: [], vendors: [], documents: [] };
-let day = '', filter = 'mind', edit = false, sel = null, pick = null, open = null, busyDrag = false;
+let day = '', filter = 'mind', edit = false, sel = null, cur = null, pick = null, open = null, busyDrag = false;
 
 /* ---------- Kapcsolat a szerverrel ---------- */
 class ApiError extends Error { constructor(m, status) { super(m); this.status = status } }
@@ -148,16 +148,16 @@ function spot(b, i) {
       icon(vs[0]?.category, '').replace('<svg', `<svg x="${w - 23}" y="6" width="17" height="17"`) +
       names.map((n, j) => { const t = wrap(n, w, each - 2); return texts(t, w / 2, top + 5 + j * each + (each - t.lines.length * t.fs * 1.1) / 2) }).join('');
   }
-  const s = sel === b.id;
+  const s = (edit ? sel : cur) === b.id, shape = (c, o = 0) => round ? `<ellipse class="${c}" cx="${w / 2}" cy="${h / 2}" rx="${w / 2 + o}" ry="${h / 2 + o}"/>` : `<rect class="${c}" width="${w - 4 + o * 2}" height="${h - 4 + o * 2}" x="${2 - o}" y="${2 - o}" rx="${11 + o}"/>`;
   return `<g class="spot ${b.kind}${free ? ' free' : ''}${s ? ' sel' : ''}${pick === b.id ? ' src' : ''}" data-b="${b.id}" style="--i:${i}" transform="translate(${b.x} ${b.y})" tabindex="0" role="button" aria-label="${esc(b.code + ' hely: ' + names.join(', '))}">
-  <g class="in">${round ? `<ellipse class="bg" cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"/>` : `<rect class="bg" width="${w - 4}" height="${h - 4}" x="2" y="2" rx="11"/>`}
+  <g class="in">${s ? `<g class="glow">${shape('g3', 4)}${shape('g2', 4)}${shape('g1', 4)}</g>` : ''}${shape('bg')}
   <g class="near">${near}</g><g class="away"><text class="code" font-size="${big}" x="${w / 2}" y="${h / 2 + big * .35}">${esc(b.code)}</text></g>
   ${full ? `<circle class="okdot" cx="${w - 8}" cy="${h - 8}" r="7"/>` : ''}</g>
   ${edit && s ? `<rect class="grip" data-grip="1" x="${w - 13}" y="${h - 13}" width="26" height="26" rx="8"/>` : ''}</g>`;
 }
 function drawSpots() {
   const act = document.activeElement?.dataset?.b;
-  $('#spots').innerHTML = [...S.booths].sort((a, b) => (a.id === sel) - (b.id === sel) || byCode(a, b)).map(spot).join('');
+  $('#spots').innerHTML = [...S.booths].sort((a, b) => (a.id === (edit ? sel : cur)) - (b.id === (edit ? sel : cur)) || byCode(a, b)).map(spot).join('');
   if (act) $(`[data-b="${act}"]`)?.focus();
 }
 function draw() { drawSpots(); drawList(); drawBar() }
@@ -193,9 +193,28 @@ function drawBar() {
     <div class="f" style="flex:1.7"><label for="bk">Típus</label><select id="bk">${Object.entries({ nagy: 'Nagy stand', kicsi: 'Kis stand', szemely: 'Személy', zona: 'Zóna' }).map(([k, t]) => `<option value="${k}"${b.kind === k ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <p class="note">Húzd a helyére, a sárga sarkával méretezd.</p>
     <div class="row"><button class="btn danger" data-act="delbooth" data-sure="Biztos?">Törlés</button><button class="btn" data-act="desel">Vissza</button><button class="btn primary" data-act="done">Kész</button></div>`
-    : `<p>Húzd a helyeket az új helyükre. Minden mozdulat azonnal mentődik.</p><div class="row"><button class="btn" data-act="newbooth">Új hely</button><button class="btn primary" data-act="done">Kész</button></div>`;
+    : `<p>Húzd a helyeket az új helyükre. Minden mozdulat azonnal mentődik.</p><div class="row"><button class="btn" data-act="newbooth">${I.plus}Új hely</button><button class="btn primary" data-act="done">Kész</button></div>`;
 }
-function setEdit(on) { edit = on; sel = null; pick = null; $('#tools').dataset.k = ''; draw(); setTimeout(() => goView('egesz'), 460) }
+function setEdit(on) { if (!on && sel) cur = sel; edit = on; sel = null; pick = null; $('#tools').dataset.k = ''; draw(); setTimeout(() => goView('egesz'), 460) }
+// Új hely: a nézet közepéhez legközelebbi üres foltra kerül, a következő szabad kisbetűvel.
+function freePlace(w, h) {
+  const r = map.getBoundingClientRect(), hit = (s, m, x, y) => [...document.querySelectorAll(s)].some(p => p[m](new DOMPoint(x, y)));
+  const c = view === 'egesz' || edit ? { x: 640, y: 560 } : { x: (r.width / 2 - T.x) / T.k, y: (r.height / 2 - 30 - T.y) / T.k };
+  const block = [...S.booths.map(b => [+b.x, +b.y, +b.w, +b.h]), ...pillars.map(([x, y]) => [x - 8, y - 8, 16, 16]), [160, 890, 330, 80], [452, 672, 286, 126]];
+  const pts = []; for (let x = 172; x < 1290 - w; x += 12) for (let y = 76; y < 1070 - h; y += 12) pts.push([x, y, Math.hypot(x + w / 2 - c.x, y + h / 2 - c.y)]);
+  const ok = ([x, y]) => {
+    if (block.some(([a, b, i, j]) => x < a + i + 8 && x + w + 8 > a && y < b + j + 8 && y + h + 8 > b)) return false;
+    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) { const u = x + w * i / 6, v = y + h * j / 6; if (!hit('.floor', 'isPointInFill', u, v) || hit('.svc', 'isPointInFill', u, v) || hit('.wall', 'isPointInStroke', u, v)) return false }
+    return true;
+  };
+  const p = pts.sort((a, b) => a[2] - b[2]).find(ok); return p ? { x: p[0], y: p[1] } : { x: 330, y: 800 };
+}
+async function newBooth(t) {
+  if (t.disabled) return; t.disabled = true;
+  const used = new Set(S.booths.map(b => b.code)), next = [...'abcdefghijklmnopqrstuvwxyz'].find(c => !used.has(c)) || 'ÚJ';
+  const r = await run(() => api('booth.save', { patch: { ...freePlace(76, 76), w: 76, h: 76, kind: 'kicsi', code: next } }), `Itt az új hely (${next}), húzd a helyére!`);
+  t.disabled = false; if (!r) return; if (!edit) setEdit(true); sel = r.id; draw();
+}
 const saveBooth = (b, patch) => { Object.assign(b, patch); sync('Mentés…'); draw(); return run(() => api('booth.save', { id: b.id, patch })) };
 
 /* ---------- Érintés a térképen: húzás, csípés, koppintás ---------- */
@@ -227,7 +246,7 @@ function up(e) {
   if (!P.delete(e.pointerId) || !G) return; const g = G;
   if (g.pinch) { if (!P.size) G = null; return } G = null;
   if (g.b && g.moved) { busyDrag = false; const { x, y, w, h } = g.b; if (e.type === 'pointercancel') { Object.assign(g.b, g.o); return draw() } return void saveBooth(g.b, { x, y, w, h }) }
-  if (!g.moved && e.type === 'pointerup') g.hit ? tap(g.hit) : edit && (sel = null, draw());
+  if (!g.moved && e.type === 'pointerup') g.hit ? tap(g.hit) : (edit ? sel = null : cur = null, draw());
 }
 map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
 map.addEventListener('wheel', e => { e.preventDefault(); const p = local(e), k = Math.min(3, Math.max(.2, T.k * Math.exp(-e.deltaY * .002))), q = k / T.k; view = ''; drawViews(); put({ k, x: p.x - (p.x - T.x) * q, y: p.y - (p.y - T.y) * q }) }, { passive: false });
@@ -252,7 +271,7 @@ function burst(b) {
 const chev = '<svg class="cv" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 const I = { doc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/></svg>', id: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.5-2 5.5-2 6 0M14.5 10H18M14.5 14H18"/></svg>', pen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1-5L16 4l4 4L9 19zM13 7l4 4"/></svg>', plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>', tel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3C10 20.5 3.5 14 3 6a3 3 0 0 1 3-3z"/></svg>', x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>', swap: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>' };
 let sections = new Set(['alap']), back = null;
-function openBooth(b, vid) { back = document.activeElement; open = { type: 'booth', b: b?.id, v: vid || at(b).filter(inDay)[0]?.id || at(b)[0]?.id }; sections = new Set(['alap']); drawSheet(); show() }
+function openBooth(b, vid) { cur = b?.id; drawSpots(); back = document.activeElement; open = { type: 'booth', b: b?.id, v: vid || at(b).filter(inDay)[0]?.id || at(b)[0]?.id }; sections = new Set(['alap']); drawSheet(); show() }
 function show() { const s = $('#sheet'); s.inert = false; s.classList.add('on'); $('#scrim').classList.add('on'); $('#app').inert = true; s.focus({ preventScroll: true }); s.classList.remove('go'); requestAnimationFrame(() => s.classList.add('go')) }
 function close() { if (!open) return; document.activeElement?.blur?.(); open = null; const s = $('#sheet'); s.style.transform = ''; s.classList.remove('on'); s.inert = true; $('#scrim').classList.remove('on'); $('#app').inert = false; if (pend.size) flush(); back?.isConnected && back.focus?.({ preventScroll: true }); draw() }
 const inp = (id, label, val, o = '') => `<div class="f"><label for="${id}">${label}</label><input id="${id}" value="${esc(val)}" ${o}></div>`;
@@ -444,11 +463,11 @@ $('#app').addEventListener('click', e => {
   if (d.view) return goView(d.view); if (d.day !== undefined) { day = d.day; return draw() } if (d.filter) { filter = d.filter; return drawList() }
   if (d.v) { const v = S.vendors.find(v => v.id === d.v), b = boothOf(v); if (b) { flyTo(b); burst(b) } t.classList.add('go'); return void setTimeout(() => b ? openBooth(b, v.id) : (back = t, open = { type: 'booth', v: v.id }, sections = new Set(['alap']), drawSheet(), show()), calm ? 0 : 260) }
   if (d.rowB) { const b = S.booths.find(b => b.id === d.rowB); flyTo(b); return openBooth(b) }
-  if (t.id === 'logo') return goView('egesz'); if (t.id === 'bHist') return void openHistory(); if (t.id === 'bEdit') return setEdit(!edit);
+  if (t.id === 'logo') return goView('egesz'); if (t.id === 'bHist') return void openHistory(); if (t.id === 'bEdit') return setEdit(!edit); if (t.id === 'bPlus') return void newBooth(t);
   const b = S.booths.find(b => b.id === sel);
   ({ unpick() { pick = null; draw() }, done() { setEdit(false) }, desel() { sel = null; draw() },
-    async newbooth() { const c = { x: 330, y: 830, w: 84, h: 84, kind: 'kicsi', code: 'ÚJ' }, r = await run(() => api('booth.save', { patch: c }), 'Itt az új hely, húzd a helyére!'); if (r) { sel = r.id; draw() } },
-    async delbooth() { if (!sure(t)) return; sel = null; await run(() => api('booth.delete', { id: b.id }), 'Hely törölve. Az előzményekből visszahozható.'); draw() } })[d.act]?.();
+    newbooth() { return newBooth(t) },
+    async delbooth() { if (!sure(t)) return; sel = cur = null; await run(() => api('booth.delete', { id: b.id }), 'Hely törölve. Az előzményekből visszahozható.'); draw() } })[d.act]?.();
 });
 $('#tools').addEventListener('change', e => { const b = S.booths.find(b => b.id === sel); if (!b) return; if (e.target.id === 'bc' && e.target.value.trim()) saveBooth(b, { code: e.target.value.trim() }); if (e.target.id === 'bk') saveBooth(b, { kind: e.target.value }) });
 $('#q').addEventListener('input', drawList);
