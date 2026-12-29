@@ -1,7 +1,8 @@
 import { CATS, icon } from './icons.js';
 import { cnpOk, cuiOk, ibanOk, parseDoc } from './parse.js';
+import { readId, readFirm, sheet as idSheet } from './olvaso.js';
 
-const VERSION = '20261229083345'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
+const VERSION = '20261229180641'; // közzétételkor együtt lép a version.json-nal (kozzetetel.sh)
 const API = 'https://ovvppazstupzgoadtfht.supabase.co/functions/v1/api';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -321,7 +322,7 @@ function drawSheet() {
     <div class="f"><label for="v_no">Megjegyzés</label><textarea id="v_no" data-p="notes">${esc(v.notes)}</textarea></div>`)}
   ${sec('doc', I.id, 'Dokumentumok', ds.length ? ds.length + ' db' : 'nincs még', `
     <div class="f"><span class="l">Milyen formában állít ki</span>${seg('party_type', pt, [['ceg', 'Cég, PFA, II'], ['maganszemely', 'Magánszemély']])}</div>
-    <div class="up">${pt !== 'maganszemely' ? upBtn('ceg', I.doc, 'Cégbizonyítvány', 'fotó vagy PDF') : ''}${upBtn('szemelyi', I.id, 'Személyi (buletin)', pt === 'maganszemely' ? 'fotó vagy PDF' : 'tulajdonos', pt === 'maganszemely' ? 'wide' : '')}${upBtn('egyeb', I.plus, 'Egyéb dokumentum', '', 'wide')}</div>
+    <div class="up">${upBtn('ceg', I.doc, 'Cégbizonyítvány', 'certificat, fotó vagy PDF')}${upBtn('szemelyi', I.id, 'Személyi (buletin)', 'fotó vagy PDF')}${upBtn('egyeb', I.plus, 'Egyéb dokumentum', '', 'wide')}</div>
     ${[...working].filter(([k, w]) => w.vendor === v.id).map(([, w]) => `<div class="doc"><b>${esc(w.name)}</b><small>Feltöltés…</small><div class="scan"><i></i></div></div>`).join('')}${ds.map(docCard).join('')}`)}
   ${sec('szer', I.pen, 'Szerződésadatok', m.left.length ? `${m.done} / ${m.n}` : 'kész', `
     <p class="note" id="left">${leftText(m)}</p>
@@ -387,7 +388,7 @@ async function upload(v, kind, file) {
   const mime = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : /\.hei[cf]$/i.test(file.name) ? 'image/heic' : ''), tmp = 'up' + Math.random();
   working.set(tmp, { vendor: v.id, name: file.name }); sections.add('doc'); redraw();
   try {
-    if (kind === 'ceg' && !v.party_type) save(v.id, { party_type: 'ceg' }, {}, 0);
+    if (kind === 'ceg' && v.party_type !== 'ceg') save(v.id, { party_type: 'ceg' }, {}, 0);
     const s = await api('doc.start', { vendor_id: v.id, kind, name: file.name, mime, size: file.size });
     const r = await fetch(s.url, { method: 'PUT', headers: { 'content-type': mime }, body: file }).catch(() => null);
     if (!r?.ok) throw new Error('A feltöltés nem sikerült, próbáld újra.');
@@ -406,14 +407,14 @@ async function readDoc(doc, file) {
     if (!file) { const { url } = await api('doc.url', { id: doc.id }); file = await (await fetch(url)).blob() }
     const pdf = doc.mime === 'application/pdf', canvas = pdf ? null : await shrink(file).catch(() => null);
     let r = await api('doc.extract', { id: doc.id, image: canvas?.toDataURL('image/jpeg', .86).split(',')[1] });
-    if (r.mode === 'local') { const text = await ocr(pdf ? file : canvas, pdf, say); r = await api('doc.extracted', { id: doc.id, fields: parseDoc(text, doc.kind) }) }
+    if (r.mode === 'local') { const src = pdf ? file : await shrink(file, 3000); r = await api('doc.extracted', { id: doc.id, fields: await ocr(src, pdf, say, doc.kind) }) }
     working.delete(doc.id); await refresh(); if (r.found) sections.add('szer');
     toast(r.found ? `${r.found} adatot kiolvastam. Nézd át őket!` : 'Elmentve, de adatot nem tudtam kiolvasni belőle.');
   } catch (e) { console.error(e); working.delete(doc.id); toast('A dokumentum el van mentve, de a kiolvasás nem sikerült.'); refresh().catch(() => {}) }
   redraw();
 }
 const CDN = 'https://cdn.jsdelivr.net/npm/';
-async function ocr(src, pdf, say) {
+async function ocr(src, pdf, say, kind) {
   const pages = []; let text = '';
   if (pdf) {
     const P = await import(CDN + 'pdfjs-dist@6.5.438/build/pdf.min.mjs'); P.GlobalWorkerOptions.workerSrc = CDN + 'pdfjs-dist@6.5.438/build/pdf.worker.min.mjs';
@@ -422,13 +423,13 @@ async function ocr(src, pdf, say) {
       const p = await d.getPage(i), tc = await p.getTextContent(); text += tc.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n';
       const vp = p.getViewport({ scale: 2.2 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; pages.push([p, c, vp]);
     }
-    if (text.replace(/\s/g, '').length > 80) return text; text = '';
+    if (text.replace(/\s/g, '').length > 80) return { ...parseDoc(text, kind), ...idSheet(text) };
     for (const [p, c, viewport] of pages) await p.render({ canvas: c, canvasContext: c.getContext('2d'), viewport }).promise;
-  } else if (!src) throw new Error('nem olvasható kép');
+  }
   say('Szöveg felismerése… ez akár fél percig is tarthat');
-  const T = (await import(CDN + 'tesseract.js@7.0.0/dist/tesseract.esm.min.js')).default, w = await T.createWorker('ron');
-  try { for (const c of pdf ? pages.map(p => p[1]) : [src]) text += (await w.recognize(c)).data.text + '\n' } finally { await w.terminate() }
-  return text;
+  const T = (await import(CDN + 'tesseract.js@7.0.0/dist/tesseract.esm.min.js')).default, w = await T.createWorker(kind === 'ceg' ? 'ron' : ['ron', 'hun']), mk = (a, b) => Object.assign(document.createElement('canvas'), { width: a, height: b }), out = {};
+  try { for (const c of pdf ? pages.map(p => p[1]) : [src]) for (const [k, v] of Object.entries(await (kind === 'ceg' ? readFirm : readId)(c, w, mk, m => say(m + ' Ez akár egy percig is tarthat.')))) out[k] ??= v } finally { await w.terminate() }
+  return out;
 }
 
 /* ---------- Előzmények ---------- */
@@ -484,7 +485,7 @@ async function checkVersion() {
     const { v } = await (await fetch('version.json?' + Date.now(), { cache: 'no-store' })).json(), last = +sessionStorage.getItem('huha-up' + v) || 0;
     if (v !== VERSION && !open && !edit && !pick && !pend.size && !working.size && !busyDrag && Date.now() - last > 3e5) {
       // A böngésző gyorsítótárát is frissíti, hogy ne keveredjen régi és új fájl
-      const got = await Promise.all([location.pathname + location.search, 'style.css', 'app.js', 'icons.js', 'parse.js'].map(u => fetch(u, { cache: 'reload' }).then(async r => (await r.text(), r.ok))));
+      const got = await Promise.all([location.pathname + location.search, 'style.css', 'app.js', 'icons.js', 'parse.js', 'olvaso.js'].map(u => fetch(u, { cache: 'reload' }).then(async r => (await r.text(), r.ok))));
       if (got.every(Boolean) && !open && !pend.size && !working.size) { sessionStorage.setItem('huha-up' + v, Date.now()); location.reload() }
     }
   } catch {}
